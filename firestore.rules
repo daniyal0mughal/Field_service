@@ -1,0 +1,51 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function ownsUserDoc(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function isRole(role) {
+      return role in ['customer', 'technician'];
+    }
+
+    match /users/{userId} {
+      allow read, update, delete: if ownsUserDoc(userId);
+      // Allow authenticated users to create their own user document.
+      // We avoid strict email token equality checks which can fail
+      // immediately after account creation on some clients.
+      allow create: if ownsUserDoc(userId)
+        && request.resource.data.uid == request.auth.uid
+        && isRole(request.resource.data.role);
+    }
+
+    match /service_requests/{requestId} {
+      allow create: if signedIn()
+        && request.resource.data.customerId == request.auth.uid;
+      allow read: if signedIn()
+        && (
+          resource.data.customerId == request.auth.uid
+          || resource.data.assignedTechnician == request.auth.uid
+          || resource.data.status == 'pending'
+        );
+      allow update: if signedIn()
+        && (
+          resource.data.customerId == request.auth.uid
+          || resource.data.assignedTechnician == request.auth.uid
+          || request.resource.data.assignedTechnician == request.auth.uid
+        );
+    }
+
+    match /service_reports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.technicianId == request.auth.uid;
+      allow read, update: if signedIn()
+        && resource.data.technicianId == request.auth.uid;
+    }
+  }
+}
